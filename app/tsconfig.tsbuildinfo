@@ -1,0 +1,1 @@
+{"root":["./src/agent.ts","./src/main.ts","./src/core/chat-support.ts","./src/core/cli-colors.ts","./src/core/llama-provider.ts","./src/core/lock.ts","./src/core/model-config.ts","./src/core/python-runner.ts","./src/core/terminal-input.ts","./src/tools/knowledge-tools.ts","./src/tools/vision-tools.ts","./src/tools/web-tools.ts","./src/tools/workflow-tools.ts"],"version":"5.9.3"}

@@ -1,0 +1,23 @@
+# Label Reviewer Python Dependencies
+# These packages are needed by the label reviewer system
+
+# Core dependencies
+Pillow>=9.0.0          # Image processing and metadata extraction
+requests>=2.31.0       # HTTP client for Ollama API (optional, if not using ollama package)
+
+# ML/AI integration
+ollama>=0.1.0         # Python client for calling Ollama vision models
+
+# Data handling
+python-dotenv>=1.0.0   # Environment variable management
+
+# PDF processing (optional - requires poppler-utils system package)
+PyMuPDF>=1.23.0       # Alternative PDF to image conversion if needed
+
+# Development/testing
+pytest>=7.4.0         # Testing framework
+black>=23.0.0         # Code formatting
+ruff>=0.1.0           # Linting and code quality
+
+# Optional: for alternative PDF methods
+poppler-utils         # System package for pdftoppm (not pip installable)

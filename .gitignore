@@ -1,0 +1,15 @@
+# Node.js
+node_modules/
+data/
+dist/
+scripts/
+
+# data
+durable-agent/
+pdf/
+ingested/
+
+# 
+.env
+.venv
+.DS_Store
