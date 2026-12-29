@@ -34,7 +34,7 @@ const SystemPromptExtension = defineExtension({
       "Rules:\n" +
       "Never invent or guess label content; always inspect images with `analyze_image` or `review_label` first.\n" +
       "If a tool fails, report the exact error to the user instead of working around it.\n" +
-      "If the user provides a folder path instead of specific image file paths and no directory listing tool is available, ask the user to provide specific image file paths.",
+      "If the user provides a folder path instead of specific image file paths, use listing tool if available to find image file paths.",
       { tag: false},
     ),
   ],
@@ -51,7 +51,7 @@ export interface AgentSession {
 export async function setupAgent(ui: ChatSupport): Promise<AgentSession> {
   const { models, model } = configureModels();
   const registry = createRegistry();
-  // registry.install(CodingTools);
+  registry.install(CodingTools);
   registry.install(VisionExtension);
   registry.install(KnowledgeExtension);
   registry.install(WorkflowExtension);
