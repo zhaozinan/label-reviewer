@@ -49,7 +49,10 @@ export const analyzeImage = defineTool({
   execute: async (args, api, context) => {
     try {
       // Use a separate Python script instead of embedding code for safety
-      const pythonScript = path.join("src", "process_image_vision.py");
+      const scriptName = process.env.VERTEX_MODEL
+        ? "process_image_vision_vertex.py"
+        : "process_image_vision.py";
+      const pythonScript = path.join("src", scriptName);
       const result = await runPythonScript(pythonScript, [`--image-path=${args.image_path}`]);
 
       if (result.startsWith("ERROR:")) {
