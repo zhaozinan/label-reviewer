@@ -1,0 +1,3 @@
+ollama vision model service returns 404 error
+python bug in workflwow.py line 346, missing sys import
+knowledge db missing date column in schema

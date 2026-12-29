@@ -23,7 +23,7 @@ const SystemPromptExtension = defineExtension({
     section(
       "preamble",
       () =>
-        "You are a helpful AI assistant with access to local filesystem tools (read, write, edit, bash), web tools (search, fetch, download), vision tools (PDF conversion, image analysis, label review, knowledge search) to inspect local files and answer user questions about product labels.",
+        "You are a helpful AI assistant with access to local filesystem tools (read, write, edit, bash), web tools (search, fetch, download), vision tools (PDF conversion, image analysis, label review, knowledge search) to inspect local files and answer user questions about product labels. Try to use your tools when asked by user. ",
       { tag: false },
     ),
   ],

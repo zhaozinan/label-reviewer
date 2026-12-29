@@ -250,6 +250,3 @@ All tools use formatToolError() for consistent error messages.
 
 ---
 
-## License
-
-MIT License - see LICENSE file for details.

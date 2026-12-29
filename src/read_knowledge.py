@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
 """
 Script to read and query the knowledge database.
-Can be run from command line or imported as a module.
+Database stored in project root directory for easy access.
 
 Usage:
-    python src/processors/read_knowledge.py --help
+    python src/read_knowledge.py --help
     
 Commands:
     - init            : Initialize/validate database schema
@@ -18,22 +18,18 @@ import sqlite3
 import argparse
 import json
 import sys
-import os
 from pathlib import Path
 
 
-# Database path at project root in data/knowledge/ subdirectory
-DB_PATH = Path(__file__).parent.parent.parent / "data" / "knowledge" / "knowledge.db"
+# Database directory in project root (same as knowledge_db.py)
+PROJECT_ROOT = Path(__file__).parent.parent
+DB_DIR = PROJECT_ROOT / "data" / "knowledge"
 
 
 def get_connection():
     """Get a database connection"""
-    try:
-        conn = sqlite3.connect(DB_PATH)
-        return conn
-    except Exception as e:
-        print(f"[ERROR] Failed to connect to database: {e}", file=sys.stderr)
-        raise
+    conn = sqlite3.connect(DB_DIR / "labels.db")
+    return conn
 
 
 def init_db():
@@ -44,7 +40,7 @@ def init_db():
         # Check if table exists, create it if not
         c.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='knowledge'")
         if not c.fetchone():
-            print(f"Creating knowledge table with FTS5 at {DB_PATH}")
+            print(f"Creating knowledge table with FTS5 at {DB_DIR}")
             c.execute('''CREATE VIRTUAL TABLE knowledge USING fts5(source, content)''')
             conn.commit()
         
@@ -159,7 +155,7 @@ def count_records():
 
 def main():
     parser = argparse.ArgumentParser(
-        description="Read and query the external knowledge database",
+        description="Read and query the external knowledge database (project root path)",
         formatter_class=argparse.RawDescriptionHelpFormatter,
         epilog="""
 Examples:
@@ -179,7 +175,7 @@ Examples:
     python read_knowledge.py show-sqlite
         """
     )
-    parser.add_argument("action", choices=["init", "list", "search", "count", "show-sqlite"],
+    parser.add_argument("action", choices=["init", "list", "search", "count"],
                        help="Action to perform")
     parser.add_argument("--query", type=str, help="Search query for search action")
     
@@ -196,32 +192,6 @@ Examples:
         search_records(args.query)
     elif args.action == "count":
         count_records()
-    elif args.action == "show-sqlite":
-        conn = get_connection()
-        try:
-            c = conn.cursor()
-            print(f"Database path: {DB_PATH}")
-            print("-" * 80)
-            
-            # Database file info
-            import os
-            if os.path.exists(DB_PATH):
-                size_kb = os.path.getsize(DB_PATH) / 1024
-                print(f"Database size: {size_kb:.2f} KB")
-            else:
-                print("Database file does not exist yet.")
-            
-            # Schema information
-            c.execute("SELECT name, sql FROM sqlite_master WHERE type='table'")
-            tables = c.fetchall()
-            for table in tables:
-                print(f"\nTable '{table[0]}':")
-                if table[1]:
-                    print(table[1])
-            
-            conn.close()
-        except Exception as e:
-            print(f"Error: {e}", file=sys.stderr)
 
 
 if __name__ == "__main__":

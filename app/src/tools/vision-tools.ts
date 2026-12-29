@@ -2,6 +2,10 @@ import { defineTool, defineExtension } from "@earendil-works/pi-durable";
 import { obj, str } from "@earendil-works/pi-schema";
 import path from "node:path";
 
+// Import core helper functions from knowledge-tools for database operations
+// Default database name is labels.db for label extraction operations
+import { saveToKnowledgeDb } from "./knowledge-tools.js";
+
 // Import the python-runner functions directly
 import { runPythonScript, formatToolError } from "../core/python-runner.js";
 
@@ -38,7 +42,7 @@ export const convertPdfToImages = defineTool({
 
 export const analyzeImage = defineTool({
   name: "analyze_image",
-  description: "Analyze an image using Ollama vision model (qwen3.5) to extract structured text content including product names, ingredients, nutrition facts, warnings, and certifications.",
+  description: "Analyze an image using Ollama vision model to extract structured text content including product names, ingredients, nutrition facts, warnings, and certifications. Text is automatically saved with a timestamp.",
   parameters: obj({
     image_path: str({ description: "Path to the image file" })
   }),
@@ -55,12 +59,21 @@ export const analyzeImage = defineTool({
         };
       }
 
-      // Save the extracted text to the External SQLite Database via Python
-      const dbScriptPath = path.join("src", "knowledge_db.py");
-      await runPythonScript(dbScriptPath, ["insert", `--source=${args.image_path}`, `--content=""`]);
+      // Extract the full text from stdout and save it using knowledge-tools helper function
+      const startMarker = "---EXTRACTED_TEXT_START---";
+      const endMarker = "---EXTRACTED_TEXT_END---";
+      const parts = result.split(startMarker);
+      let extractedText = "";
+      if (parts.length > 1) {
+        extractedText = parts[1].split(endMarker)[0].trim();
+      }
+
+      // Use saveToKnowledgeDb helper function from knowledge-tools to save with date tracking
+      // Uses default database name "labels.db" unless specified otherwise
+      await saveToKnowledgeDb(args.image_path, extractedText);
 
       return {
-        output: [{ type: "text", text: `Successfully extracted text and saved it to the external database.` }]
+        output: [{ type: "text", text: `Successfully extracted text and saved it to the external database (labels.db).` }]
       };
     } catch (error: any) {
       const message = formatToolError("Image analysis", error);

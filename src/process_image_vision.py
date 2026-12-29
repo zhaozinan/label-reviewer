@@ -49,7 +49,7 @@ def call_ollama_vision(image_base64: str, prompt: str, model: str = "qwen3.5:9b"
     """Call Ollama API to extract text from image using urllib (more reliable)."""
     
     if not api_url:
-        ollama_base = os.environ.get("OLLAMA_BASE_URL", "http://localhost:11434/v1")
+        ollama_base = os.environ.get("OLLAMA_BASE_URL", "http://localhost:11434")
         model = os.environ.get("OLLAMA_MODEL", model)
         api_url = ollama_base
     
@@ -162,6 +162,10 @@ def main():
         if data.get("status") == "success":
             text_preview = data["text"][:200] + "..." if len(data["text"]) > 200 else data["text"]
             print(f"\n[OK] Extracted {len(text_preview)} characters of text from label image.")
+            # Output full extracted text for use by the calling script
+            print("---EXTRACTED_TEXT_START---")
+            print(data["text"])
+            print("---EXTRACTED_TEXT_END---")
         else:
             print(f"\n[WARN] Extraction completed but may have errors")
     else:
