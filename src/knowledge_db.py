@@ -42,10 +42,10 @@ def get_connection(db_name: str = "labels.db") -> tuple:
         db_name: Name of the database (default: labels.db)
     
     Returns:
-        Tuple of (db_path, connection)
+        Tuple of (connection, cursor)
     """
     # Build full path from project root (not script location)
-    db_path = DB_DIR / f"{db_name}.db"
+    db_path = DB_DIR / f"{db_name}"
     
     # Create directory if it doesn't exist
     db_path.parent.mkdir(parents=True, exist_ok=True)
@@ -61,11 +61,11 @@ def get_connection(db_name: str = "labels.db") -> tuple:
             print(f"Creating knowledge table with FTS5 at {db_path}")
             c.execute('''
                 CREATE VIRTUAL TABLE knowledge
-                USING fts5(source, content)
+                USING fts5(source, content, date)
             ''')
             conn.commit()
             
-        return db_path, conn
+        return conn, c
         
     except Exception as e:
         print(f"[ERROR] Failed to connect to database {db_path}: {e}", file=sys.stderr)
@@ -78,16 +78,15 @@ def init_db(db_name: str = "labels.db") -> None:
     Args:
         db_name: Name of the database (default: labels.db)
     """
-    conn, _ = get_connection(db_name)
+    conn, c = get_connection(db_name)
     try:
-        c = conn.cursor()
         
         # Check if table exists, create it if not
         c.execute("SELECT name FROM sqlite_master WHERE type='table' AND name='knowledge'")
         if not c.fetchone():
-            print(f"Creating knowledge table with FTS5 at {DB_DIR / f'{db_name}.db'}")
+            print(f"Creating knowledge table with FTS5 at {DB_DIR / f'{db_name}'}")
             c.execute('''
-                CREATE VIRTUAL TABLE knowledge USING fts5(source, content)
+                CREATE VIRTUAL TABLE knowledge USING fts5(source, content, date)
             ''')
             conn.commit()
         
@@ -122,53 +121,16 @@ def insert_record(source: str, content: str, db_name: str = "labels.db", date_co
         date_column: Whether to include automatic date column (default: True)
     """
     conn, c = get_connection(db_name)
+
     try:
-        # Add date column if not exists and enable FTS5
+        date_value = datetime.now().isoformat() if date_column else None
+
         c.execute('''
-            PRAGMA table_info(knowledge)
-        ''')
-        columns = [col[1] for col in c.fetchall()]
-        
-        if 'date' not in columns:
-            print("Adding date column to knowledge table")
-            c.execute("ALTER TABLE knowledge ADD COLUMN date TEXT")
-            # Rebuild FTS5 index after adding column
-            c.execute(f"CREATE VIRTUAL TABLE knowledge_new USING fts5(source, content)")
-            c.execute(f"INSERT INTO knowledge_new SELECT source, content FROM knowledge")
-            c.execute(f"DROP TABLE knowledge")
-            c.execute(f"ALTER TABLE knowledge_new RENAME TO knowledge")
-            conn.commit()
-        
-        # Get current date/time for the record (ISO 8601 format)
-        if date_column:
-            date_value = datetime.now().isoformat()
-        else:
-            date_value = None
-        
-        # Insert new record
-        try:
-            c.execute('''
-                INSERT INTO knowledge (source, content, date)
-                VALUES (?, ?, ?)
-            ''', (source, content, date_value))
-        except sqlite3.OperationalError:
-            # FTS5 may not support INSERT with all columns, fallback to simpler insert
-            try:
-                c.execute('''
-                    INSERT OR REPLACE INTO knowledge (source, content, date)
-                    VALUES (?, ?, ?)
-                ''', (source, content, date_value))
-            except:
-                # If FTS5 still fails, use simple LIKE-based table
-                print(f"Using fallback table for {db_name}")
-                c.execute('''
-                    INSERT OR REPLACE INTO knowledge (source, content, date)
-                    VALUES (?, ?, ?)
-                ''', (source, content, date_value))
-        
+            INSERT INTO knowledge (source, content, date) VALUES (?, ?, ?)''', 
+            (source, content, date_value)
+        )
         conn.commit()
         print(f"[OK] Inserted record: source={source[:50]}..., date={date_value}")
-        
     finally:
         conn.close()
 
@@ -186,20 +148,24 @@ def search_records(query: str, db_name: str = "labels.db", limit: int = 10) -> l
     """
     conn, c = get_connection(db_name)
     try:
-        # Try FTS5 match query first, ordered by relevance
-        c.execute(
-            "SELECT source, content, date FROM knowledge WHERE knowledge MATCH ? ORDER BY rank DESC LIMIT ?",
-            (query, limit)
-        )
-    except sqlite3.OperationalError:
+        try:
+            # Try FTS5 match query first, ordered by relevance
+            c.execute(
+                "SELECT source, content, date FROM knowledge WHERE knowledge MATCH ? ORDER BY rank DESC LIMIT ?",
+                (query, limit)
+            )
+        except sqlite3.OperationalError:
         # Fallback to LIKE if FTS syntax is invalid
-        c.execute(
-            "SELECT source, content, date FROM knowledge WHERE content LIKE ? LIMIT ?",
-            (f"%{query}%", limit)
-        )
+            c.execute(
+                "SELECT source, content, date FROM knowledge WHERE content LIKE ? LIMIT ?",
+                (f"%{query}%", limit)
+            )
+        rows = c.fetchall()
+    finally:
+        conn.close()
     
     results = []
-    for row in c.fetchall():
+    for row in rows:
         results.append({
             "source": row[0],
             "content": row[1] if row[1] else "",
@@ -226,7 +192,9 @@ def count_records(db_name: str = "labels.db") -> int:
     conn, c = get_connection(db_name)
     try:
         c.execute("SELECT COUNT(*) FROM knowledge")
-        return c.fetchone()[0]
+        count = c.fetchone()[0]
+        print(f"Total records in {db_name}: {count}")
+        return count
     finally:
         conn.close()
 

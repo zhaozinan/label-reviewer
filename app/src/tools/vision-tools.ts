@@ -73,7 +73,7 @@ export const analyzeImage = defineTool({
       await saveToKnowledgeDb(args.image_path, extractedText);
 
       return {
-        output: [{ type: "text", text: `Successfully extracted text and saved it to the external database (labels.db).` }]
+        output: [{ type: "text", text: `Successfully extracted text and saved it to the external database (labels.db).\n\n${extractedText}` }]
       };
     } catch (error: any) {
       const message = formatToolError("Image analysis", error);
