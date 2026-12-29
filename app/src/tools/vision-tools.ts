@@ -42,7 +42,7 @@ export const convertPdfToImages = defineTool({
 
 export const analyzeImage = defineTool({
   name: "analyze_image",
-  description: "Analyze an image using Ollama vision model to extract structured text content including product names, ingredients, nutrition facts, warnings, and certifications. Text is automatically saved with a timestamp.",
+  description: "Analyze an image using LLM vision model to extract structured text content including product names, ingredients, nutrition facts, warnings, and certifications. Text is automatically saved with a timestamp.",
   parameters: obj({
     image_path: str({ description: "Path to the image file" })
   }),

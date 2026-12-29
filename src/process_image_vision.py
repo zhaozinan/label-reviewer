@@ -4,7 +4,7 @@ import os
 Image Vision Processor - Extract text from product label images using Ollama vision model
 
 Usage:
-    python process_image_vision.py --image-path /path/to/image.jpg [--model qwen3.5:9b] [--api-url http://localhost:11434/v1]
+    python process_image_vision.py --image-path /path/to/image.jpg [--model qwen3.5:9b] [--api-url http://localhost:11434]
 """
 
 import argparse
@@ -49,7 +49,7 @@ def call_ollama_vision(image_base64: str, prompt: str, model: str = "qwen3.5:9b"
     """Call Ollama API to extract text from image using urllib (more reliable)."""
     
     if not api_url:
-        ollama_base = os.environ.get("OLLAMA_BASE_URL", "http://localhost:11434")
+        ollama_base = os.environ.get("OLLAMA_BASE_URL", "http://localhost:11434") # lurllib.requrest.Request is Ollama's native endpoint, /v1 will return 404
         model = os.environ.get("OLLAMA_MODEL", model)
         api_url = ollama_base
     
@@ -96,7 +96,7 @@ Format the output as structured markdown with these sections:
 Output ONLY the extracted content in markdown format. Preserve line breaks and formatting where meaningful. Do not add extra commentary."""
 
 
-def process_image(image_path: str, output_path: str = "/tmp/label_output.json") -> bool:
+def process_image(image_path: str, output_path: str = "/tmp/label_output.json", model: str = None) -> bool:
     """Process an image and save results to JSON file."""
     
     success, base64_data, _ = extract_image_as_base64(image_path)
@@ -107,18 +107,19 @@ def process_image(image_path: str, output_path: str = "/tmp/label_output.json") 
     
     prompt = create_vision_prompt()
     
-    # Call Ollama vision model
-    extracted_text = call_ollama_vision(base64_data, prompt)
+    # Call Ollama vision model with passed model
+    extracted_text = call_ollama_vision(base64_data, prompt, model)
     
     if not extracted_text:
         print(f"[ERROR] Could not extract text from image", file=sys.stderr)
         return False
     
-    # Create output JSON with metadata
+    # Create output JSON with metadata - use passed model or default from env
+    model_used = model if model else os.environ.get("OLLAMA_MODEL", "qwen3.5:9b")
     output_data = {
         "timestamp": datetime.now().isoformat(),
         "input_image": Path(image_path).name,
-        "model_used": "qwen3.5:9b",
+        "model_used": model_used,
         "text": extracted_text,
         "status": "success"
     }
@@ -155,7 +156,7 @@ def main():
     print("=" * 40)
     print(f"Input image: {args.image_path}")
     
-    if process_image(args.image_path, args.output_path):
+    if process_image(args.image_path, args.output_path, args.model):
         with open(args.output_path, 'r') as f:
             data = json.load(f)
         
