@@ -27,9 +27,9 @@ const SystemPromptExtension = defineExtension({
       "Always use the provided domain tools to complete tasks:\n" +
       "Use `convert_pdf_to_images` to convert PDFs to images.\n" +
       "Use `analyze_image` to extract structured text from label image files.\n" +
-      "Use `search_knowledge_db` to query the label knowledge base.\n" +
-      "Use `save_to_knowledge_db` to save extracted content to the knowledge base.\n" +
-      "Use `review_label` to run a full regulatory compliance review on a label image.\n" +
+      "Use `search_knowledge` to query the label knowledge base.\n" +
+      "Use `save_extracted_content` to save extracted content to the knowledge base.\n" +
+      "Use `review_label` to run a full regulatory compliance review pipeline on a label image, then synthesize a compliance report and save it with `save_review_report`.\n" +
       "Use web tools only when external regulatory or product information is needed.\n" +
       "Rules:\n" +
       "Never invent or guess label content; always inspect images with `analyze_image` or `review_label` first.\n" +

@@ -40,6 +40,30 @@ export const convertPdfToImages = defineTool({
     }
 });
 
+/**
+ * Extract structured text from a label image using the configured vision script
+ * (Vertex AI or Ollama vision model depending on environment configuration).
+ */
+export async function extractLabelText(imagePath: string): Promise<string> {
+  const scriptName = process.env.VERTEX_MODEL
+    ? "process_image_vision_vertex.py"
+    : "process_image_vision.py";
+  const pythonScript = path.join("src", scriptName);
+  const result = await runPythonScript(pythonScript, [`--image-path=${imagePath}`]);
+
+  if (result.startsWith("ERROR:")) {
+    throw new Error(result.replace(/^ERROR:/, "").trim());
+  }
+
+  const startMarker = "---EXTRACTED_TEXT_START---";
+  const endMarker = "---EXTRACTED_TEXT_END---";
+  const parts = result.split(startMarker);
+  if (parts.length > 1) {
+    return parts[1].split(endMarker)[0].trim();
+  }
+  return result.trim();
+}
+
 export const analyzeImage = defineTool({
   name: "analyze_image",
   description: "Analyze an image using LLM vision model to extract structured text content including product names, ingredients, nutrition facts, warnings, and certifications. Text is automatically saved with a timestamp.",
@@ -48,29 +72,8 @@ export const analyzeImage = defineTool({
   }),
   execute: async (args, api, context) => {
     try {
-      // Use a separate Python script instead of embedding code for safety
-      const scriptName = process.env.VERTEX_MODEL
-        ? "process_image_vision_vertex.py"
-        : "process_image_vision.py";
-      const pythonScript = path.join("src", scriptName);
-      const result = await runPythonScript(pythonScript, [`--image-path=${args.image_path}`]);
-
-      if (result.startsWith("ERROR:")) {
-        return {
-          output: [{ type: "text", text: `Image analysis failed: ${result.replace(/^ERROR:/, '')}` }],
-          isError: true
-        };
-      }
-
-      // Extract the full text from stdout and save it using knowledge-tools helper function
-      const startMarker = "---EXTRACTED_TEXT_START---";
-      const endMarker = "---EXTRACTED_TEXT_END---";
-      const parts = result.split(startMarker);
-      let extractedText = "";
-      if (parts.length > 1) {
-        extractedText = parts[1].split(endMarker)[0].trim();
-      }
-
+      const extractedText = await extractLabelText(args.image_path);
+      
       // Use saveToKnowledgeDb helper function from knowledge-tools to save with date tracking
       // Uses default database name "labels.db" unless specified otherwise
       await saveToKnowledgeDb(args.image_path, extractedText);

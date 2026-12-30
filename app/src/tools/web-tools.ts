@@ -100,7 +100,7 @@ function unwrapDuckDuckGoUrl(rawHref: string): string {
   }
 }
 
-interface SearchResult {
+export interface SearchResult {
   title: string;
   url: string;
   snippet: string;
@@ -124,6 +124,31 @@ function parseDuckDuckGoHtml(html: string, maxResults: number): SearchResult[] {
   return results;
 }
 
+/**
+ * Search the web via DuckDuckGo HTML and return structured restuls.
+ */
+export async function searchWeb(query: string, maxResults: number = 5): Promise<SearchResult[]> {
+  const limit = Math.min(15, Math.max(1, Math.trunc(maxResults)));
+  const body = new URLSearchParams({ q: query });
+  const response = await fetch("https://duckduckgo.com", {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/x-www-form-urlencoded",
+      "User-Agent": USER_AGENT,
+      Accept: "text/html,application/xhtml+xml",
+    },
+    body,
+    signal: AbortSignal.timeout(DEFAULT_FETCH_TIMEOUT_MS),
+  });
+
+  if (!response.ok) {
+    throw new Error(`DuckDuckGo search failed with HTTP ${response.status}.`);
+  }
+
+  const html = await response.text();
+  return parseDuckDuckGoHtml(html, limit);
+} 
+
 export const webSearch = defineTool({
   name: "web_search",
   description:
@@ -134,28 +159,7 @@ export const webSearch = defineTool({
   }),
   execute: async (args) => {
     try {
-      const limit = Math.min(15, Math.max(1, Math.trunc(args.max_results ?? 5)));
-      const body = new URLSearchParams({ q: args.query });
-      const response = await fetch("https://duckduckgo.com", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/x-www-form-urlencoded",
-          "User-Agent": USER_AGENT,
-          Accept: "text/html,application/xhtml+xml",
-        },
-        body,
-        signal: AbortSignal.timeout(DEFAULT_FETCH_TIMEOUT_MS),
-      });
-
-      if (!response.ok) {
-        return {
-          output: [{ type: "text", text: `DuckDuckGo search failed with HTTP ${response.status}.` }],
-          isError: true,
-        };
-      }
-
-      const html = await response.text();
-      const results = parseDuckDuckGoHtml(html, limit);
+      const results = await searchWeb(args.query, args.max_results ?? 5);
 
       if (results.length === 0) {
         return {
@@ -177,6 +181,50 @@ export const webSearch = defineTool({
   },
 });
 
+export interface FetchWebPageResult {
+  url: string;
+  contentType: string;
+  text: string;
+  links: Array<{ text: string; href: string }>;
+}
+
+/**
+ * Fetch a web page or JSON endpoint and return readable text plus extracted links.
+ */
+export async function fetchWebPage(
+  rawUrl: string, 
+  options?: { maxLength?: number; includeLinks?: boolean }
+): Promise<FetchWebPageResult> {
+  const target = assertHttpUrl(rawUrl);
+  const maxLength = Math.min(50_000, Math.max(500, Math.trunc(options?.maxLength ?? 12_000)));
+  const includeLinks = options?.includeLinks ?? true;
+
+  const response = await fetch(target, {
+    headers: { "User-Agent": USER_AGENT, Accept: "text/html,application/json,text/plain,*/*" },
+    redirect: "follow",
+    signal: AbortSignal.timeout(DEFAULT_FETCH_TIMEOUT_MS),
+  });
+
+  if (!response.ok) {
+    throw new Error(`Failed to fetch ${target.toString()}: HTTP ${response.status}`);
+  }
+
+  const contentType = response.headers.get("content-type") ?? "";
+  const finalUrl = new URL(response.url || target.toString());
+  const raw = await response.text();
+
+  if (contentType.includes("application/json")) {
+    const text = raw.length > maxLength ? `${raw.slice(0, maxLength)}\n...[truncated]` : raw;
+    return { url: finalUrl.toString(), contentType, text, links: [] };
+  }
+
+  const bodyText = stripHtmlToText(raw);
+  const text = bodyText.length > maxLength ? `${bodyText.slice(0, maxLength)}\n...[truncated]` : bodyText;
+  const links = includeLinks && contentType.includes("text/html") ? extractLinks(raw, finalUrl) : [];
+
+  return { url: finalUrl.toString(), contentType, text, links };
+}
+
 export const fetchUrl = defineTool({
   name: "fetch_url",
   description:
@@ -188,44 +236,21 @@ export const fetchUrl = defineTool({
   }),
   execute: async (args) => {
     try {
-      const target = assertHttpUrl(args.url);
-      const maxLength = Math.min(50_000, Math.max(500, Math.trunc(args.max_length ?? 12_000)));
-      const includeLinks = args.include_links ?? true;
-
-      const response = await fetch(target, {
-        headers: { "User-Agent": USER_AGENT, Accept: "text/html,application/json,text/plain,*/*" },
-        redirect: "follow",
-        signal: AbortSignal.timeout(DEFAULT_FETCH_TIMEOUT_MS),
+      const result = await fetchWebPage(args.url, {
+        maxLength: args.max_length,
+        includeLinks: args.include_links,
       });
 
-      if (!response.ok) {
+      if (result.contentType.includes("application/json")) {
         return {
-          output: [{ type: "text", text: `Failed to fetch ${target.toString()}: HTTP ${response.status}` }],
-          isError: true,
+          output: [{ type: "text", text: `URL: ${result.url}\nContent-Type: ${result.contentType}\n\n${result.text}` }]
         };
       }
 
-      const contentType = response.headers.get("content-type") ?? "";
-      const finalUrl = new URL(response.url || target.toString());
-      const raw = await response.text();
-
-      if (contentType.includes("application/json")) {
-        const text = raw.length > maxLength ? `${raw.slice(0, maxLength)}\n...[truncated]` : raw;
-        return { output: [{ type: "text", text: `URL: ${finalUrl.toString()}\nContent-Type: ${contentType}\n\n${text}` }] };
-      }
-
-      const bodyText = stripHtmlToText(raw);
-      const truncatedBody =
-        bodyText.length > maxLength ? `${bodyText.slice(0, maxLength)}\n...[truncated]` : bodyText;
-
-      const parts = [`URL: ${finalUrl.toString()}`, "", truncatedBody];
-
-      if (includeLinks && contentType.includes("text/html")) {
-        const links = extractLinks(raw, finalUrl);
-        if (links.length > 0) {
-          parts.push("", `--- Extracted Links (${links.length}) ---`);
-          parts.push(...links.map((l) => `- [${l.text}](${l.href})`));
-        }
+      const parts = [`URL: ${result.url}`, "", result.text];
+      if (result.links.length > 0) {
+          parts.push("", `--- Extracted Links (${result.links.length}) ---`);
+          parts.push(...result.links.map((l) => `- [${l.text}](${l.href})`));
       }
 
       return { output: [{ type: "text", text: parts.join("\n") }] };
@@ -238,6 +263,60 @@ export const fetchUrl = defineTool({
   },
 });
 
+export interface DownloadWebFileResult {
+  bytes: string;
+  contentType: string;
+  destPath: string;
+}
+
+/**
+ * Download a file from an HTTP/HTTPS URL and save it inside the project directory.
+ */
+export async function downloadWebFile(rawUrl: string, outputPath: string): Promise<DownloadWebFileResult> {
+  const target = assertHttpUrl(rawUrl);
+  const destPath = resolveProjectPath(outputPath);
+
+  const response = await fetch(target, {
+    headers: { "User-Agent": USER_AGENT },
+    redirect: "follow",
+    signal: AbortSignal.timeout(DEFAULT_DOWNLOAD_TIMEOUT_MS),
+  });
+
+  if (!response.ok) {
+    throw new Error(`Download failed (${target.toString()}): HTTP ${response.status}`);
+  }
+
+  const contentLength = Number(response.headers.get("content-length") ?? "0");
+  if (contentLength > MAX_DOWNLOAD_BYTES) {
+    throw new Error(`File exceeds ${MAX_DOWNLOAD_BYTES / (1024 * 1024)} MB limit.`);
+  }
+
+  if (!response.body) {
+    throw new Error(`Empty response body from ${target.toString()}.`);
+  }
+
+  await fs.mkdir(path.dirname(destPath), { recursive: true });
+
+  let downloadedBytes = 0;
+  const bodyStream = Readable.fromWeb(response.body as import("node:stream/web").ReadableStream);
+  bodyStream.on("data", (chunk: Buffer) => {
+    downloadedBytes += chunk.length;
+    if (downloadedBytes > MAX_DOWNLOAD_BYTES) {
+      bodyStream.destroy(new Error(`Download exceeded ${MAX_DOWNLOAD_BYTES / (1024 * 1024)} MB limit.`));
+    }
+  });
+
+  try {
+    await pipeline(bodyStream, createWriteStream(destPath));
+  } catch (err) {
+    await fs.unlink(destPath).catch(() => {});
+    throw err;
+  }
+
+  const contentType = response.headers.get("content-type") ?? "unknown";
+  return { bytes: downloadedBytes.toString(), contentType, destPath };
+}
+
 export const downloadFile = defineTool({
   name: "download_file",
   description:
@@ -248,61 +327,12 @@ export const downloadFile = defineTool({
   }),
   execute: async (args) => {
     try {
-      const target = assertHttpUrl(args.url);
-      const destPath = resolveProjectPath(args.output_path);
-
-      const response = await fetch(target, {
-        headers: { "User-Agent": USER_AGENT },
-        redirect: "follow",
-        signal: AbortSignal.timeout(DEFAULT_DOWNLOAD_TIMEOUT_MS),
-      });
-
-      if (!response.ok) {
-        return {
-          output: [{ type: "text", text: `Download failed (${target.toString()}): HTTP ${response.status}` }],
-          isError: true,
-        };
-      }
-
-      const contentLength = Number(response.headers.get("content-length") ?? "0");
-      if (contentLength > MAX_DOWNLOAD_BYTES) {
-        return {
-          output: [{ type: "text", text: `File exceeds ${MAX_DOWNLOAD_BYTES / (1024 * 1024)} MB limit.` }],
-          isError: true,
-        };
-      }
-      
-      if (!response.body) {
-        return {
-          output: [{ type: "text", text: `Empty response body from ${target.toString()}.` }],
-          isError: true,
-        };
-      }
-
-      await fs.mkdir(path.dirname(destPath), { recursive: true });
-
-      let downloadedBytes = 0;
-      const bodyStream = Readable.fromWeb(response.body as import("node:stream/web").ReadableStream);
-      bodyStream.on("data", (chunk: Buffer) => {
-        downloadedBytes += chunk.length;
-        if (downloadedBytes > MAX_DOWNLOAD_BYTES) {
-          bodyStream.destroy(new Error(`Download exceeded ${MAX_DOWNLOAD_BYTES / (1024 * 1024)} MB limit.`));
-        }
-      });
-
-      try {
-        await pipeline(bodyStream, createWriteStream(destPath));
-      } catch (err) {
-        await fs.unlink(destPath).catch(() => {});
-        throw err;
-      }
-
-      const contentType = response.headers.get("content-type") ?? "unknown";
+      const result = await downloadWebFile(args.url, args.output_path);
       return {
         output: [
           {
             type: "text",
-            text: `Downloaded ${downloadedBytes} bytes (${contentType}) to ${destPath}`,
+            text: `Downloaded ${result.bytes} bytes (${result.contentType}) to ${result.destPath}`,
           },
         ],
       };
