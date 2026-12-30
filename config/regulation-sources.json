@@ -1,0 +1,26 @@
+{
+  "preferredHosts": [
+    "ecfr.gov",
+    "fda.gov",
+    "ams.usda.gov"
+  ],
+  "ecfr": {
+    "apiBaseUrl": "https://ecfr.gov",
+    "defaultTitle": "21",
+    "date": "current",
+    "perPage": 3,
+    "domainTitles": {
+      "organic": "7"
+    }
+  },
+  "seedQueries": [
+    { "query": "nutrition labeling food", "title": "21" },
+    { "query": "designation of ingredients", "title": "21" },
+    { "query": "aspartame phenylalanine warning", "title": "21" },
+    { "query": "food allergen labeling", "title": "21" },
+    { "query": "natural flavor artificial flavor", "title": "21" },
+    { "query": "nutrient content claims", "title": "21" },
+    { "query": "preservatives benzoate labeling", "title": "21" },
+    { "query": "organic labeling certification", "title": "7" }
+  ]
+}

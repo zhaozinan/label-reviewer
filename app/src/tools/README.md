@@ -1,6 +1,6 @@
 # Label Reviewer Tools Module
 
-This module contains TypeScript tool extensions for the Pi AI agent that enable vision-based analysis, knowledge database operations, and workflow automation using Python backend scripts.
+This module contains TypeScript tool extensions for the Pi AI agent that enable vision-based analysis, knowledge database operations, and workflow automation. Python scripts are called via subprocess as needed.
 
 ---
 
@@ -10,9 +10,9 @@ This module contains TypeScript tool extensions for the Pi AI agent that enable 
 
 | File | Purpose | Tools |
 |------|---------|-------|
-| vision-tools.ts | Image/PDF processing | PDF->images, image analysis, OCR extraction |
-| knowledge-tools.ts | Database search | Query product knowledge DB |
-| workflow-tools.ts | Compliance workflow | Label review, regulatory checking |
+| vision-tools.ts | Image/PDF processing | PDF→images, image analysis, OCR extraction |
+| knowledge-tools.ts | Database search | Query product knowledge DB (via Python subprocess) |
+| workflow-tools.ts | Compliance workflow | Label review, regulatory checking (TypeScript orchestration) |
 | web-tools.ts | Web utilities | Search, fetch, download (Pi built-in) |
 
 ---
@@ -38,18 +38,24 @@ graph TD
     end
     
     subgraph Workflow Tools
-        N[reviewLabel] -.Workflow.-> O[src/workflow.py]
+        N[reviewLabel] -TypeScript Orchestration-. O[Inline workflow logic in TypeScript]
+    end
+    
+    subgraph Web Utilities
+        P1[webSearch] --> Q1[DuckDuckGo API (hardcoded)]
+        P2[fetchUrl] --> Q2[Direct HTTP fetch]
+        P3[downloadFile] --> Q3[HTTP download + local save]
     end
     
     subgraph Core Infrastructure
-        P[python-runner.ts runPythonScript API]
+        R[python-runner.ts runPythonScript API]
+        S[SQLite Databases: labels.db, regulations.db]
     end
     
-    H --> P
-    J --> P
-    K --> P
-    M --> P
-    O --> P
+    H --> R
+    J --> R
+    K --> R
+    M --> R
 ```
 
 ### Component Hierarchy
@@ -57,30 +63,27 @@ graph TD
 ```mermaid
 graph LR
     subgraph TS Agent Layer
-        P1[CodingTools]
-        P2[VisionExtension PDF + Image Analysis]
-        P3[KnowledgeExtension DB Search]
-        P4[WorkflowExtension Compliance Review]
-        P5[WebExtension Web Utils]
+        T1[VisionExtension PDF + Image Analysis]
+        T2[KnowledgeExtension DB Search (Python Subprocess)]
+        T3[WorkflowExtension Compliance Review (TypeScript Inline)]
+        T4[WebExtension Web Utils]
     end
     
-    subgraph Python Backend
-        Q1[src/pdf_to_images.py]
-        Q2[src/process_image_vision.py]
-        Q3[src/knowledge_db.py]
-        Q4[src/workflow.py]
+    subgraph Python Scripts
+        P1[src/pdf_to_images.py]
+        P2[src/process_image_vision.py]
+        P3[src/knowledge_db.py]
     end
     
     subgraph Core Infrastructure
-        R1[python-runner.ts Shared Execution API]
-        R2[SQLite Database]
-        R3[data/reviews/ directory]
+        Q1[python-runner.ts Shared Execution API]
+        Q2[SQLite Databases]
+        Q3[data/reviews/ directory]
     end
     
-    P2 --> Q1
-    P2 --> Q2
-    P3 --> Q3
-    P4 --> Q4
+    T1 --> P1
+    T1 --> P2
+    T2 --> P3
 ```
 
 ---
@@ -95,9 +98,10 @@ src/
 |-- knowledge_db.py             SQLite DB for product info & search
 |-- pdf_to_images.py            PDF -> image conversion
 |-- process_image_vision.py     OCR + LLM text extraction from images
-|-- read_knowledge.py           Knowledge retrieval utilities
-|-- workflow.py                 Label review orchestration
 `-- requirements.txt            Python dependencies (moved to project root)
+
+Note: workflow.py is NOT used by the agent - it's a standalone CLI utility.
+      The actual workflow orchestration happens in TypeScript within workflow-tools.ts.
 ```
 
 ---
@@ -117,7 +121,7 @@ source .venv/bin/activate
 pip install requests python-dotenv sqlalchemy
 
 # Set up project database (run once)
-python workflow.py --init-db
+python src/knowledge_db.py --init --db-name=labels.db
 ```
 
 ### 2. Start the Agent
@@ -161,20 +165,28 @@ review_label(image_path="/path/to/label.jpg", regulations="organic,natural,non-g
 
 | Tool | Description | Python Script Called |
 |------|-------------|---------------------|
-| convertPdfToImages | Converts PDF to individual image pages | pdf_to_images.py |
-| analyzeImage | OCR + LLM extraction of structured text | process_image_vision.py + knowledge_db.py (insert) |
+| convertPdfToImages | Converts PDF to individual image pages | `pdf_to_images.py` |
+| analyzeImage | OCR + LLM extraction of structured text | `process_image_vision.py` → `knowledge_db.py` (insert) |
 
 ### Knowledge Tools (knowledge-tools.ts)
 
 | Tool | Description | Python Script Called |
 |------|-------------|---------------------|
-| searchKnowledge | Fuzzy search product knowledge DB | knowledge_db.py |
+| searchKnowledge | Fuzzy search product knowledge DB | `knowledge_db.py` (via subprocess) |
 
 ### Workflow Tools (workflow-tools.ts)
 
-| Tool | Description | Python Script Called |
-|------|-------------|---------------------|
-| reviewLabel | Full compliance review workflow | workflow.py |
+| Tool | Description | Implementation |
+|------|-------------|-----------------|
+| reviewLabel | Full compliance review workflow | **TypeScript orchestration** - no Python script call. Orchestrates: `extractLabelText`, `saveToKnowledgeDb`, `searchKnowledgeDb`, inline logic for gathering regulations and formatting output. |
+
+### Web Tools (web-tools.ts)
+
+| Tool | Description | Backend |
+|------|-------------|---------|
+| webSearch | DuckDuckGo search via HTML parsing | Pi built-in HTTP client |
+| fetchUrl | Fetch URL content with link extraction | Direct HTTP GET |
+| downloadFile | Download file and save locally | HTTP download + local fs write |
 
 ---
 
@@ -203,7 +215,7 @@ Each tool has its own test case in the agent's system prompt or can be tested ma
 
 1. Start the agent and type tool invocations directly
 2. Check outputs in chat responses
-3. Verify database with `python knowledge_db.py --status`
+3. Verify database with `python src/knowledge_db.py --status`
 
 ---
 
@@ -222,30 +234,44 @@ This pattern allows Pi's registry to discover and install all extensions automat
 
 ---
 
-## Python Dependencies (requirements.txt)
+## Database Schema
 
-```
-requests>=2.31.0  HTTP requests for LLM API calls
-sqlalchemy>=2.0.0 Database ORM
-python-dotenv>=1.0.0 Environment variable loading
-# Add other dependencies as tools are added
-```
+### labels.db (default)
+
+| Column | Type | Description |
+|--------|------|-------------|
+| source | TEXT | Source of text (e.g., image path, document ID) |
+| content | TEXT | Extracted text content |
+| date | TIMESTAMP | When inserted |
+
+### regulations.db
+
+Similar schema for regulatory compliance data.
 
 ---
 
 ## Maintenance Notes
 
-- Relative paths: All Python script references use src/ prefix, not absolute paths
-- Python location: Resolved via PYTHON_BIN env var -> .venv/bin/python -> python3 fallback
-- Error handling: Use formatToolError() utility for consistent error messages
-- Database schema: Managed by knowledge_db.py, runs on startup
+- **Relative paths**: All Python script references use `src/` prefix, not absolute paths
+- **Python location**: Resolved via `PYTHON_BIN` env var → `.venv/bin/python` → system `python3` fallback
+- **Error handling**: Use formatToolError() utility for consistent error messages
+- **Database schema**: Managed by Python scripts, initialized on first run
+- **workflow.py**: Standalone CLI utility NOT used by agent - workflow orchestration is in TypeScript
+- **Web search**: Currently hardcoded to DuckDuckGo only; no configuration for preferred sites yet
 
 ---
 
 ## Related Files
 
-- /app/src/agent.ts - Main agent setup with extension registration
-- /app/src/core/python-runner.ts - Shared Python execution API
-- /data/reviews/ - Output directory for review reports
-- /requirements.txt - Python dependencies (project root)
-- /README.md - Project documentation
+- `/app/src/agent.ts` - Main agent setup with extension registration
+- `/app/src/core/python-runner.ts` - Shared Python execution API
+- `/app/src/tools/vision-tools.ts` - Vision analysis tools
+- `/app/src/tools/knowledge-tools.ts` - Knowledge DB tools (Python subprocess)
+- `/app/src/tools/workflow-tools.ts` - Workflow orchestration (TypeScript, no Python)
+- `/app/src/tools/web-tools.ts` - Web utilities (DuckDuckGo + fetch/download)
+- `/src/knowledge_db.py` - SQLite DB initialization and search
+- `/src/pdf_to_images.py` - PDF to image conversion
+- `/src/process_image_vision.py` - OCR + LLM extraction
+- `/data/reviews/` - Output directory for review reports
+- `/requirements.txt` - Python dependencies (project root)
+- `/README.md` - Project documentation
